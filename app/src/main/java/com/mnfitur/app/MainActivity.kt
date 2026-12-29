@@ -209,7 +209,7 @@ private fun MnFiturApp() {
     val features = listOf(
         Feature("Berbagi lokasi", "Berbagi lokasi secara sadar dan bisa dihentikan", Icons.Default.LocationOn),
         Feature("Laporan aplikasi", "Ringkasan durasi penggunaan setelah akses diberikan", Icons.Default.BarChart),
-        Feature("Berbagi layar", "Sesi layar dengan persetujuan Android", Icons.Default.ScreenShare),
+        Feature("Berbagi layar", "Penangkapan layar lokal dengan izin Android", Icons.Default.ScreenShare),
         Feature("Kamera & video", "Panggilan video dengan indikator aktif", Icons.Default.Videocam),
         Feature("Status perangkat", "Status koneksi dan informasi dasar", Icons.Default.PhoneAndroid),
         Feature("Riwayat aktivitas", "Catatan sesi dan perubahan izin", Icons.Default.History)
@@ -219,6 +219,7 @@ private fun MnFiturApp() {
     var showQr by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showCamera by remember { mutableStateOf(false) }
+    var showScreenShareConsent by remember { mutableStateOf(false) }
     var confirmDeleteUsage by remember { mutableStateOf(false) }
     var sessionHistory by remember { mutableStateOf(emptyList<String>()) }
     var devices by remember { mutableStateOf(emptyList<PairingDevice>()) }
@@ -272,6 +273,25 @@ private fun MnFiturApp() {
             apiStatus = "Izin kamera ditolak. Aktifkan izin kamera melalui pengaturan Android."
         }
     }
+    val screenShareLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK && result.data != null) {
+            val serviceIntent = Intent(context, ScreenSharingService::class.java).apply {
+                putExtra(ScreenSharingService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(ScreenSharingService.EXTRA_RESULT_DATA, result.data)
+            }
+            try {
+                context.startForegroundService(serviceIntent)
+                apiStatus = "Penangkapan layar lokal aktif."
+            } catch (e: Exception) {
+                apiStatus = e.message ?: "Layanan berbagi layar gagal dimulai."
+            }
+        } else {
+            apiStatus = "Izin berbagi layar dibatalkan."
+        }
+    }
+
     var apiBusy by remember { mutableStateOf(false) }
     val locationPreferences = remember { context.getSharedPreferences("mn_fitur_location", Context.MODE_PRIVATE) }
     var locationSharing by remember { mutableStateOf(locationPreferences.getBoolean("sharing", false)) }
@@ -641,6 +661,8 @@ private fun MnFiturApp() {
                                                 }
                                             }
                                         }
+                                    } else if (feature.title == "Berbagi layar") Modifier.clickable {
+                                        showScreenShareConsent = true
                                     } else if (feature.title == "Kamera & video") Modifier.clickable {
                                         if (context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
                                             android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -665,8 +687,26 @@ private fun MnFiturApp() {
                         if (rowFeatures.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                Text("Laporan aktivitas bersifat opsional dan hanya berjalan saat diaktifkan serta izin Android diberikan. Berbagi laporan ke perangkat tertaut memerlukan persetujuan terpisah. Berbagi lokasi memerlukan persetujuan dan izin Android. Preview kamera lokal tersedia setelah izin Android diberikan. Berbagi layar belum tersedia.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Laporan aktivitas bersifat opsional dan hanya berjalan saat diaktifkan serta izin Android diberikan. Berbagi laporan ke perangkat tertaut memerlukan persetujuan terpisah. Berbagi lokasi memerlukan persetujuan dan izin Android. Preview kamera lokal tersedia setelah izin Android diberikan. Penangkapan layar lokal tersedia setelah persetujuan Android. Streaming ke perangkat pasangan belum tersedia.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+
+        if (showScreenShareConsent) {
+            AlertDialog(
+                onDismissRequest = { showScreenShareConsent = false },
+                title = { Text("Persetujuan berbagi layar") },
+                text = { Text("Android akan meminta izin menangkap layar. Jika disetujui, penangkapan berlangsung lokal di HP ini. Layar belum dikirim ke perangkat pasangan.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showScreenShareConsent = false
+                        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+                        screenShareLauncher.launch(manager.createScreenCaptureIntent())
+                    }) { Text("Lanjutkan") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showScreenShareConsent = false }) { Text("Batal") }
+                }
+            )
         }
 
         if (showCamera) {
