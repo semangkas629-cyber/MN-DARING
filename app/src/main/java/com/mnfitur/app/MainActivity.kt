@@ -257,7 +257,7 @@ private fun MnFiturApp() {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val savedPairing = remember { SecureTokenStore.load(context) }
-    var serverUrl by remember { mutableStateOf(savedPairing?.serverUrl ?: "https://") }
+    var serverUrl by remember { mutableStateOf(savedPairing?.serverUrl?.takeIf { it.startsWith("https://") && it != "https://" } ?: "https://mn-daring-production.up.railway.app") }
     var deviceLabel by remember { mutableStateOf("HP Saya") }
     var apiToken by remember { mutableStateOf(savedPairing?.token ?: "") }
     var apiRole by remember { mutableStateOf(savedPairing?.role ?: "") }
