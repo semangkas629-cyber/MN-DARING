@@ -1,5 +1,6 @@
 package com.mnfitur.app
 
+import androidx.compose.foundation.clickable
 import android.app.AppOpsManager
 import android.app.usage.UsageStats
 import android.app.usage.UsageStatsManager
@@ -603,13 +604,41 @@ private fun MnFiturApp() {
                 features.chunked(2).forEach { rowFeatures ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         rowFeatures.forEach { feature ->
-                            Card(Modifier.weight(1f).padding(bottom = 8.dp)) {
+                            Card(
+                                Modifier.weight(1f).padding(bottom = 8.dp).then(
+                                    if (feature.title == "Riwayat aktivitas") Modifier.clickable {
+                                        if (!connected || apiToken.isBlank()) {
+                                            apiStatus = "Hubungkan perangkat terlebih dahulu untuk melihat riwayat."
+                                            showConnect = true
+                                        } else if (!apiBusy) {
+                                            scope.launch {
+                                                apiBusy = true
+                                                try {
+                                                    val result = PairingApi.request(
+                                                        serverUrl,
+                                                        "/v1/session/history",
+                                                        bearer = apiToken
+                                                    )
+                                                    sessionHistory = result.history
+                                                    showHistory = true
+                                                } catch (e: Exception) {
+                                                    apiStatus = e.message ?: "Riwayat tidak dapat dimuat."
+                                                    showConnect = true
+                                                } finally {
+                                                    apiBusy = false
+                                                }
+                                            }
+                                        }
+                                    } else Modifier
+                                )
+                            ) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                     Icon(feature.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.height(8.dp))
                                     Text(feature.title, fontWeight = FontWeight.SemiBold)
                                     Text(feature.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (feature.title == "Laporan aplikasi") Text(if (usageFeatureEnabled) "Opsional · Aktif" else "Opsional · Nonaktif", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                                    if (feature.title == "Riwayat aktivitas") Text("Ketuk untuk membuka riwayat", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
