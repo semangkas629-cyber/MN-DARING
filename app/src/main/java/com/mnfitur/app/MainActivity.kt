@@ -28,6 +28,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -341,6 +344,7 @@ private fun MnFiturApp() {
                             androidx.compose.ui.graphics.Color(0xFFF5FAFF)
                         )
                     ))
+                    .paint(painterResource(R.drawable.mn_decor_stickers), contentScale = ContentScale.FillBounds, alpha = 0.12f)
                     .padding(padding).padding(16.dp)
             ) {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
