@@ -9,7 +9,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal data class PairingDevice(val id: String, val label: String, val role: String, val status: String)
+internal data class PairingDevice(
+    val id: String, val label: String, val role: String, val status: String,
+    val batteryPercent: Int? = null, val charging: Boolean? = null, val network: String = "unknown", val lastSeenAt: Long = 0L
+)
 internal data class SharedLocation(
     val latitude: Double,
     val longitude: Double,
@@ -66,7 +69,11 @@ internal object PairingApi {
                         id = item.optString("id"),
                         label = label,
                         role = item.optString("role"),
-                        status = item.optString("status", "session_active")
+                        status = item.optString("status", "session_active"),
+                        batteryPercent = item.optJSONObject("telemetry")?.let { if (it.has("batteryPercent") && !it.isNull("batteryPercent")) it.optInt("batteryPercent") else null },
+                        charging = item.optJSONObject("telemetry")?.let { if (it.has("charging") && !it.isNull("charging")) it.optBoolean("charging") else null },
+                        network = item.optJSONObject("telemetry")?.optString("network", "unknown") ?: "unknown",
+                        lastSeenAt = item.optLong("lastSeenAt", 0L)
                     ))
                 }
             }

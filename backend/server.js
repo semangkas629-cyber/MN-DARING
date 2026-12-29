@@ -139,8 +139,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/v1/session/heartbeat') {
       const session = findSession(req); if (!session) return json(res, 401, { error: 'Sesi tidak valid atau sudah dicabut' });
       const supplied = bearer(req); const now = Date.now();
-      if (session.hostToken === supplied) session.hostLastSeenAt = now;
-      else if (session.guestToken === supplied) session.guestLastSeenAt = now;
+      const telemetry = await readBody(req);
+      const cleanTelemetry = {
+        batteryPercent: Number.isInteger(telemetry.batteryPercent) && telemetry.batteryPercent >= 0 && telemetry.batteryPercent <= 100 ? telemetry.batteryPercent : null,
+        charging: typeof telemetry.charging === 'boolean' ? telemetry.charging : null,
+        network: ['wifi', 'mobile', 'none', 'other'].includes(telemetry.network) ? telemetry.network : 'unknown',
+        updatedAt: now
+      };
+      if (session.hostToken === supplied) { session.hostLastSeenAt = now; session.hostTelemetry = cleanTelemetry; }
+      else if (session.guestToken === supplied) { session.guestLastSeenAt = now; session.guestTelemetry = cleanTelemetry; }
       persist();
       return json(res, 200, { status: 'ok', serverTime: now });
     }
@@ -149,8 +156,8 @@ const server = http.createServer(async (req, res) => {
       const session = findSession(req); if (!session) return json(res, 401, { error: 'Sesi tidak valid atau sudah dicabut' });
       const now = Date.now();
       return json(res, 200, { sessionId: session.id, connectedAt: session.connectedAt, expiresAt: session.expiresAt, status: 'active', devices: [
-        { id: 'host', label: session.hostLabel, role: 'host', status: deviceStatus(session.hostLastSeenAt, now), lastSeenAt: session.hostLastSeenAt },
-        ...(session.guestToken ? [{ id: 'guest', label: session.guestLabel, role: 'guest', status: deviceStatus(session.guestLastSeenAt, now), lastSeenAt: session.guestLastSeenAt }] : [])
+        { id: 'host', label: session.hostLabel, role: 'host', status: deviceStatus(session.hostLastSeenAt, now), lastSeenAt: session.hostLastSeenAt, telemetry: session.hostTelemetry || null },
+        ...(session.guestToken ? [{ id: 'guest', label: session.guestLabel, role: 'guest', status: deviceStatus(session.guestLastSeenAt, now), lastSeenAt: session.guestLastSeenAt, telemetry: session.guestTelemetry || null }] : [])
       ] });
     }
 

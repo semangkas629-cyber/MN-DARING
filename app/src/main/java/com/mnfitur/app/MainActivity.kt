@@ -8,6 +8,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import java.security.SecureRandom
 import android.os.Bundle
+import android.os.BatteryManager
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -89,6 +93,24 @@ private fun createQrBitmap(value: String, size: Int = 720): Bitmap {
 private fun formatUsage(milliseconds: Long): String {
     val minutes = TimeUnit.MILLISECONDS.toMinutes(milliseconds)
     return if (minutes >= 60) "${minutes / 60} jam ${minutes % 60} menit" else "$minutes menit"
+}
+
+private fun deviceTelemetry(context: Context): JSONObject {
+    val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val percent = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1
+    val plugged = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+    val network = when {
+        caps == null -> "none"
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+        else -> "other"
+    }
+    return JSONObject().put("batteryPercent", percent.takeIf { it >= 0 })
+        .put("charging", plugged != 0).put("network", network)
 }
 
 private fun hasUsageAccess(context: Context): Boolean {
@@ -293,7 +315,7 @@ private fun MnFiturApp() {
             while (true) {
                 delay(45_000)
                 try {
-                    PairingApi.request(serverUrl, "/v1/session/heartbeat", "POST", JSONObject(), apiToken)
+                    PairingApi.request(serverUrl, "/v1/session/heartbeat", "POST", deviceTelemetry(context), apiToken)
                     val session = PairingApi.request(serverUrl, "/v1/session", bearer = apiToken)
                     devices = session.devices
                     connectedAt = session.connectedAt
@@ -388,7 +410,9 @@ private fun MnFiturApp() {
                     ) {
                         Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("🧸 HOST", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF397BC5))
-                            Text("Blue Sweetie", fontWeight = FontWeight.SemiBold)
+                            Text(devices.firstOrNull { it.role == "host" }?.label ?: "Blue Sweetie", fontWeight = FontWeight.SemiBold)
+                            val hostDevice = devices.firstOrNull { it.role == "host" }
+                            Text("Baterai: ${hostDevice?.batteryPercent?.let { "$it%" } ?: "belum tersedia"} · ${when(hostDevice?.network) { "wifi" -> "Wi-Fi"; "mobile" -> "Data seluler"; "none" -> "Offline"; else -> "Jaringan —" }}", style = MaterialTheme.typography.labelSmall)
                             Text(
                                 if (hostLocation?.status == "active") "● Lokasi aktif" else "○ " + (hostLocation?.status ?: "Menunggu lokasi"),
                                 style = MaterialTheme.typography.labelSmall
@@ -401,7 +425,9 @@ private fun MnFiturApp() {
                     ) {
                         Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("🐰 TAMU", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFFC45F8C))
-                            Text("Pink Mochi", fontWeight = FontWeight.SemiBold)
+                            Text(devices.firstOrNull { it.role == "guest" }?.label ?: "Pink Mochi", fontWeight = FontWeight.SemiBold)
+                            val guestDevice = devices.firstOrNull { it.role == "guest" }
+                            Text("Baterai: ${guestDevice?.batteryPercent?.let { "$it%" } ?: "belum tersedia"} · ${when(guestDevice?.network) { "wifi" -> "Wi-Fi"; "mobile" -> "Data seluler"; "none" -> "Offline"; else -> "Jaringan —" }}", style = MaterialTheme.typography.labelSmall)
                             Text(
                                 if (guestLocation?.status == "active") "● Lokasi aktif" else "○ " + (guestLocation?.status ?: "Menunggu lokasi"),
                                 style = MaterialTheme.typography.labelSmall
