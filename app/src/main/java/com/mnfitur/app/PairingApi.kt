@@ -10,6 +10,15 @@ import java.util.Date
 import java.util.Locale
 
 internal data class PairingDevice(val id: String, val label: String, val role: String, val status: String)
+internal data class SharedLocation(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracy: Double?,
+    val updatedAt: Long,
+    val enabled: Boolean,
+    val status: String
+)
+
 internal data class ApiReply(
     val status: String,
     val code: String = "",
@@ -19,7 +28,9 @@ internal data class ApiReply(
     val sessionId: String = "",
     val connectedAt: Long = 0L,
     val history: List<String> = emptyList(),
-    val usageReports: List<SharedUsageReport> = emptyList()
+    val usageReports: List<SharedUsageReport> = emptyList(),
+    val hostLocation: SharedLocation? = null,
+    val guestLocation: SharedLocation? = null
 )
 
 internal object PairingApi {
@@ -59,6 +70,20 @@ internal object PairingApi {
                     ))
                 }
             }
+            fun readLocation(key: String): SharedLocation? {
+                val item = json.optJSONObject(key) ?: return null
+                if (!item.has("latitude") || !item.has("longitude")) return null
+                return SharedLocation(
+                    latitude = item.optDouble("latitude"),
+                    longitude = item.optDouble("longitude"),
+                    accuracy = if (item.isNull("accuracy")) null else item.optDouble("accuracy"),
+                    updatedAt = item.optLong("updatedAt"),
+                    enabled = item.optBoolean("enabled"),
+                    status = item.optString("status", "disconnected")
+                )
+            }
+            val hostLocation = readLocation("host")
+            val guestLocation = readLocation("guest")
             val historyArray = json.optJSONArray("history")
             val historyItems = buildList {
                 if (historyArray != null) for (index in 0 until historyArray.length()) {
@@ -107,7 +132,9 @@ internal object PairingApi {
                 sessionId = json.optString("sessionId"),
                 connectedAt = json.optLong("connectedAt", 0L),
                 history = historyItems,
-                usageReports = reportDetails
+                usageReports = reportDetails,
+                hostLocation = hostLocation,
+                guestLocation = guestLocation
             )
         } finally { connection.disconnect() }
     }

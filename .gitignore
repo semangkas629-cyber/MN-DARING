@@ -4,3 +4,9 @@
 /.idea/
 /build/
 /app/build/
+
+# Local backup files
+*.backup-*
+*.backup
+app-backup-sebelum-*/
+Aktif\: izin Android tersedia*

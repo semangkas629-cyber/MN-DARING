@@ -160,6 +160,7 @@ const server = http.createServer(async (req, res) => {
       if (!session.guestToken) return json(res, 404, { error: 'Perangkat tamu sudah terputus' });
       const now = Date.now(); archive(session, 'guest_disconnected', now);
       session.guestToken = null; session.guestLabel = null; session.guestLastSeenAt = 0;
+      session.guestLocation = null;
       persist(); return json(res, 200, { status: 'guest_disconnected' });
     }
 
@@ -204,6 +205,67 @@ const server = http.createServer(async (req, res) => {
       const reports = usageReports.filter(item => item.sessionId === session.id && item.recordedAt >= now - USAGE_RETENTION_MS)
         .sort((a, b) => b.recordedAt - a.recordedAt);
       return json(res, 200, { retentionHours: 48, reports });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/v1/session/location') {
+      const session = findSession(req);
+      if (!session) return json(res, 401, { error: 'Sesi tidak valid atau sudah dicabut' });
+
+      const body = await readBody(req);
+      if (body.consent !== true) return json(res, 403, { error: 'Persetujuan berbagi lokasi wajib diberikan' });
+
+      const latitude = body.latitude;
+      const longitude = body.longitude;
+      const accuracy = body.accuracy == null ? null : body.accuracy;
+
+      if (typeof latitude !== 'number' || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+          typeof longitude !== 'number' || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+          (accuracy !== null && (typeof accuracy !== 'number' || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100000))) {
+        return json(res, 400, { error: 'Koordinat atau akurasi lokasi tidak valid' });
+      }
+
+      const supplied = bearer(req);
+      const role = session.hostToken === supplied ? 'host' : 'guest';
+      session[role + 'Location'] = {
+        latitude, longitude, accuracy, updatedAt: Date.now(), enabled: true
+      };
+      persist();
+      return json(res, 200, { status: 'location_shared', role, updatedAt: session[role + 'Location'].updatedAt });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/v1/session/location') {
+      const session = findSession(req);
+      if (!session) return json(res, 401, { error: 'Sesi tidak valid atau sudah dicabut' });
+
+      const now = Date.now();
+      const view = location => {
+        if (!location) return null;
+        const age = now - location.updatedAt;
+        const status = !location.enabled
+          ? 'sharing_off'
+          : age > 5 * 60 * 1000
+            ? 'disconnected'
+            : 'active';
+        return { ...location, status };
+      };
+      return json(res, 200, {
+        host: view(session.hostLocation),
+        guest: view(session.guestLocation)
+      });
+    }
+
+    if (req.method === 'DELETE' && url.pathname === '/v1/session/location') {
+      const session = findSession(req);
+      if (!session) return json(res, 401, { error: 'Sesi tidak valid atau sudah dicabut' });
+
+      const role = session.hostToken === bearer(req) ? 'host' : 'guest';
+      const location = session[role + 'Location'];
+      if (location) {
+        location.enabled = false;
+        location.stoppedAt = Date.now();
+      }
+      persist();
+      return json(res, 200, { status: 'location_sharing_stopped', role });
     }
 
     if (req.method === 'GET' && url.pathname === '/v1/session/history') {

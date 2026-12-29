@@ -25,6 +25,43 @@ test('pairing, heartbeat, online status, individual guest disconnect, history an
   assert.equal((await post('/v1/invitations/approve', {}, host.deviceToken)).status, 200);
   assert.equal((await post('/v1/session/heartbeat', {}, host.deviceToken)).status, 200);
   assert.equal((await post('/v1/session/heartbeat', {}, guest.deviceToken)).status, 200);
+  // Location sharing: consent, validation, independent devices and stop.
+  assert.equal((await post('/v1/session/location', {
+    consent: false, latitude: -6.2, longitude: 106.8
+  }, host.deviceToken)).status, 403);
+
+  assert.equal((await post('/v1/session/location', {
+    consent: true, latitude: '', longitude: '106.8'
+  }, host.deviceToken)).status, 400);
+
+  assert.equal((await post('/v1/session/location', {
+    consent: true, latitude: -91, longitude: 106.8
+  }, host.deviceToken)).status, 400);
+
+  assert.equal((await post('/v1/session/location', {
+    consent: true, latitude: -6.2, longitude: 106.8, accuracy: 15
+  }, host.deviceToken)).status, 200);
+
+  assert.equal((await post('/v1/session/location', {
+    consent: true, latitude: -6.3, longitude: 106.9
+  }, guest.deviceToken)).status, 200);
+
+  let locations = await (await get('/v1/session/location', host.deviceToken)).json();
+  assert.equal(locations.host.latitude, -6.2);
+  assert.equal(locations.guest.latitude, -6.3);
+
+  assert.equal((await del('/v1/session/location', guest.deviceToken)).status, 200);
+  locations = await (await get('/v1/session/location', host.deviceToken)).json();
+  assert.equal(locations.host.latitude, -6.2, 'stopping guest sharing keeps host location');
+  assert.equal(locations.guest.latitude, -6.3, 'last guest location is preserved');
+  assert.equal(locations.guest.longitude, 106.9);
+  assert.equal(locations.guest.enabled, false);
+  assert.equal(locations.guest.status, 'sharing_off');
+
+  assert.equal((await post('/v1/session/location', {
+    consent: true, latitude: -6.3, longitude: 106.9
+  }, guest.deviceToken)).status, 200);
+
   assert.equal((await post('/v1/session/usage', { consent: false, apps: [] }, host.deviceToken)).status, 403);
   const usagePayload = { consent: true, apps: [{ app: 'Browser', durationMs: 120000 }, { app: 'Video', durationMs: 60000 }], hours: [{ hourStart: Math.floor(Date.now() / 3600000) * 3600000, durationMs: 180000 }] };
   assert.equal((await post('/v1/session/usage', usagePayload, host.deviceToken)).status, 201);
@@ -40,6 +77,9 @@ test('pairing, heartbeat, online status, individual guest disconnect, history an
   assert.equal(session.devices[0].status, 'online'); assert.equal(session.devices[1].status, 'online');
   assert.equal((await del('/v1/session/devices/guest', guest.deviceToken)).status, 403);
   assert.equal((await del('/v1/session/devices/guest', host.deviceToken)).status, 200);
+  const locationsAfterDisconnect = await (await get('/v1/session/location', host.deviceToken)).json();
+  assert.equal(locationsAfterDisconnect.guest, null, 'disconnecting guest clears guest location');
+
   assert.equal((await get('/v1/session', guest.deviceToken)).status, 401);
   const afterDisconnect = await (await get('/v1/session', host.deviceToken)).json();
   assert.equal(afterDisconnect.devices.length, 1);

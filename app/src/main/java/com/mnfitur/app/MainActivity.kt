@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -193,6 +194,8 @@ private fun MnFiturApp() {
     var confirmDeleteUsage by remember { mutableStateOf(false) }
     var sessionHistory by remember { mutableStateOf(emptyList<String>()) }
     var devices by remember { mutableStateOf(emptyList<PairingDevice>()) }
+    var hostLocation by remember { mutableStateOf<SharedLocation?>(null) }
+    var guestLocation by remember { mutableStateOf<SharedLocation?>(null) }
     var connectedAt by remember { mutableLongStateOf(0L) }
     var inviteCode by remember { mutableStateOf("") }
     var joinCode by remember { mutableStateOf("") }
@@ -231,6 +234,34 @@ private fun MnFiturApp() {
     var apiCode by remember { mutableStateOf("") }
     var apiStatus by remember { mutableStateOf("Masukkan URL HTTPS backend yang sudah kamu deploy.") }
     var apiBusy by remember { mutableStateOf(false) }
+    val locationPreferences = remember { context.getSharedPreferences("mn_fitur_location", Context.MODE_PRIVATE) }
+    var locationSharing by remember { mutableStateOf(locationPreferences.getBoolean("sharing", false)) }
+    var showLocationConsent by remember { mutableStateOf(false) }
+
+    val locationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val fine = grants[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val coarse = grants[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if ((fine || coarse) && connected && apiToken.isNotBlank() && serverUrl.startsWith("https://")) {
+            try {
+                val serviceIntent = Intent(context, LocationSharingService::class.java).apply {
+                    action = LocationSharingService.ACTION_START
+                    putExtra(LocationSharingService.EXTRA_SERVER, serverUrl.trim().trimEnd('/'))
+                    putExtra(LocationSharingService.EXTRA_TOKEN, apiToken)
+                }
+                context.startForegroundService(serviceIntent)
+                locationSharing = true
+                locationPreferences.edit().putBoolean("sharing", true).apply()
+            } catch (error: Exception) {
+                locationSharing = false
+                locationPreferences.edit().putBoolean("sharing", false).apply()
+                apiStatus = error.message ?: "Layanan lokasi tidak dapat dimulai."
+            }
+        } else {
+            apiStatus = if (!connected) "Hubungkan perangkat terlebih dahulu." else "Izin lokasi belum diberikan."
+        }
+    }
 
     LaunchedEffect(apiToken, serverUrl) {
         if (apiToken.isNotBlank() && serverUrl.startsWith("https://")) {
@@ -240,6 +271,13 @@ private fun MnFiturApp() {
                 devices = session.devices
                 connectedAt = session.connectedAt
                 apiStatus = "Sesi pairing aktif dan dipulihkan dari penyimpanan aman."
+                try {
+                    val locations = PairingApi.request(serverUrl, "/v1/session/location", bearer = apiToken)
+                    hostLocation = locations.hostLocation
+                    guestLocation = locations.guestLocation
+                } catch (_: Exception) {
+                    // Kegagalan lokasi tidak memutus pairing.
+                }
             } catch (_: Exception) {
                 connected = false
             }
@@ -260,16 +298,33 @@ private fun MnFiturApp() {
                     apiStatus = "Heartbeat gagal. Periksa koneksi atau status sesi."
                     break
                 }
+                try {
+                    val locations = PairingApi.request(serverUrl, "/v1/session/location", bearer = apiToken)
+                    hostLocation = locations.hostLocation
+                    guestLocation = locations.guestLocation
+                } catch (_: Exception) {
+                    // Lokasi dicoba lagi pada siklus berikutnya.
+                }
             }
         }
     }
 
-    MaterialTheme(colorScheme = lightColorScheme()) {
+    MaterialTheme(colorScheme = lightColorScheme(
+            primary = androidx.compose.ui.graphics.Color(0xFF5798E8),
+            onPrimary = androidx.compose.ui.graphics.Color.White,
+            primaryContainer = androidx.compose.ui.graphics.Color(0xFFDCEBFF),
+            onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFF244B78),
+            secondary = androidx.compose.ui.graphics.Color(0xFFE98DB5),
+            background = androidx.compose.ui.graphics.Color(0xFFF6F8FF),
+            surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+            onSurface = androidx.compose.ui.graphics.Color(0xFF34445E),
+            onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF78869B)
+        )) {
         Scaffold(topBar = {
             TopAppBar(title = {
                 Column {
-                    Text("MN FITUR", fontWeight = FontWeight.Bold)
-                    Text("Dashboard perangkat", style = MaterialTheme.typography.labelSmall)
+                    Text("MN FITUR 2 ✨", fontWeight = FontWeight.ExtraBold)
+                    Text("Teman perangkatmu", style = MaterialTheme.typography.labelSmall)
                 }
             }, actions = {
                 IconButton(onClick = { showConnect = true }) { Icon(Icons.Default.Link, "Hubungkan") }
@@ -277,6 +332,7 @@ private fun MnFiturApp() {
         }) { padding ->
             Column(
                 Modifier.fillMaxSize()
+                    .verticalScroll(rememberScrollState())
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(
                         listOf(
                             androidx.compose.ui.graphics.Color(0xFFF8FBFF),
@@ -294,6 +350,111 @@ private fun MnFiturApp() {
                             Icon(Icons.Default.AddLink, null)
                             Spacer(Modifier.width(8.dp))
                             Text(if (connected) "Kelola koneksi" else "Hubungkan perangkat")
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFE5F1FF))
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("🧸 HOST", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF397BC5))
+                            Text("Blue Sweetie", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (hostLocation?.status == "active") "● Lokasi aktif" else "○ " + (hostLocation?.status ?: "Menunggu lokasi"),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFFFEAF2))
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("🐰 TAMU", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFFC45F8C))
+                            Text("Pink Mochi", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (guestLocation?.status == "active") "● Lokasi aktif" else "○ " + (guestLocation?.status ?: "Menunggu lokasi"),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Card {
+                    Column(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("📍 Lokasi kedua perangkat", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+
+                        @Composable
+                        fun LocationStatusCard(label: String, location: SharedLocation?) {
+                            val statusText = when (location?.status) {
+                                "active" -> "LOKASI AKTIF"
+                                "sharing_off" -> "PEMBAGIAN LOKASI DIMATIKAN"
+                                "disconnected" -> "LOKASI TERPUTUS"
+                                else -> "BELUM ADA LOKASI"
+                            }
+                            val statusColor = when (location?.status) {
+                                "active" -> MaterialTheme.colorScheme.primary
+                                "sharing_off" -> MaterialTheme.colorScheme.error
+                                "disconnected" -> MaterialTheme.colorScheme.tertiary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(label, fontWeight = FontWeight.SemiBold)
+                                Text(statusText, color = statusColor, style = MaterialTheme.typography.labelMedium)
+                                if (location != null) {
+                                    Text("Terakhir terlihat: %.5f, %.5f".format(
+                                        java.util.Locale.US,
+                                        location.latitude,
+                                        location.longitude
+                                    ), style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        "Diperbarui: " + java.text.SimpleDateFormat(
+                                            "dd/MM/yyyy HH:mm:ss",
+                                            java.util.Locale.getDefault()
+                                        ).format(java.util.Date(location.updatedAt)),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                } else {
+                                    Text("Belum ada koordinat lokasi tersimpan.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+
+                        LocationMap(hostLocation, guestLocation)
+                                                LocationStatusCard("HOST", hostLocation)
+                        HorizontalDivider()
+                        LocationStatusCard("TAMU", guestLocation)
+                        HorizontalDivider()
+                        Text(
+                            if (locationSharing) "Berbagi lokasi dari perangkat ini sedang aktif." else "Lokasi hanya dibagikan setelah kamu menyetujuinya.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (!locationSharing) {
+                            Button(
+                                enabled = connected && apiToken.isNotBlank() && !apiBusy,
+                                onClick = { showLocationConsent = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Mulai berbagi lokasi") }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    val stopIntent = Intent(context, LocationSharingService::class.java).apply {
+                                        action = LocationSharingService.ACTION_STOP
+                                    putExtra(LocationSharingService.EXTRA_SERVER, serverUrl.trim().trimEnd('/'))
+                                    putExtra(LocationSharingService.EXTRA_TOKEN, apiToken)
+                                    }
+                                    context.startService(stopIntent)
+                                    locationSharing = false
+                                    locationPreferences.edit().putBoolean("sharing", false).apply()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Hentikan berbagi lokasi") }
                         }
                     }
                 }
@@ -384,23 +545,51 @@ private fun MnFiturApp() {
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("Fitur", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("✨ Fitur utama", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                features.forEach { feature ->
-                    Card(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(feature.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(feature.title, fontWeight = FontWeight.SemiBold)
-                                Text(feature.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                features.chunked(2).forEach { rowFeatures ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        rowFeatures.forEach { feature ->
+                            Card(Modifier.weight(1f).padding(bottom = 8.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                    Icon(feature.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(feature.title, fontWeight = FontWeight.SemiBold)
+                                    Text(feature.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (feature.title == "Laporan aplikasi") Text(if (usageFeatureEnabled) "Opsional · Aktif" else "Opsional · Nonaktif", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                                }
                             }
-                            if (feature.title == "Laporan aplikasi") Text(if (usageFeatureEnabled) "Opsional · Aktif" else "Opsional · Nonaktif", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                         }
+                        if (rowFeatures.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                Text("Laporan aktivitas bersifat opsional dan hanya berjalan saat diaktifkan serta izin Android diberikan. Berbagi laporan ke perangkat tertaut memerlukan persetujuan terpisah. OTP, lokasi, kamera, dan berbagi layar belum diimplementasikan.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Laporan aktivitas bersifat opsional dan hanya berjalan saat diaktifkan serta izin Android diberikan. Berbagi laporan ke perangkat tertaut memerlukan persetujuan terpisah. Berbagi lokasi memerlukan persetujuan dan izin Android. Fitur kamera dan berbagi layar belum tersedia.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+
+        if (showLocationConsent) {
+            AlertDialog(
+                onDismissRequest = { showLocationConsent = false },
+                title = { Text("Persetujuan berbagi lokasi") },
+                text = {
+                    Text("MN FITUR akan membagikan lokasi perangkat ini kepada perangkat yang sudah kamu pasangkan. Lokasi diperbarui otomatis selama layanan aktif. Kamu dapat menghentikannya kapan saja melalui aplikasi atau notifikasi.")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showLocationConsent = false
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                                android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                                android.Manifest.permission.POST_NOTIFICATIONS
+                            )
+                        )
+                    }) { Text("Saya setuju, lanjutkan") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showLocationConsent = false }) { Text("Batal") }
+                }
+            )
         }
 
         if (showConnect) {
