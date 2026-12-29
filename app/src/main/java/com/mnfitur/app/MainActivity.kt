@@ -218,6 +218,7 @@ private fun MnFiturApp() {
     var showUsage by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var showCamera by remember { mutableStateOf(false) }
     var confirmDeleteUsage by remember { mutableStateOf(false) }
     var sessionHistory by remember { mutableStateOf(emptyList<String>()) }
     var devices by remember { mutableStateOf(emptyList<PairingDevice>()) }
@@ -253,6 +254,15 @@ private fun MnFiturApp() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val cameraPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showCamera = true
+        } else {
+            apiStatus = "Izin kamera ditolak. Aktifkan izin kamera melalui pengaturan Android."
+        }
+    }
     val savedPairing = remember { SecureTokenStore.load(context) }
     var serverUrl by remember { mutableStateOf(savedPairing?.serverUrl ?: "https://") }
     var deviceLabel by remember { mutableStateOf("HP Saya") }
@@ -629,6 +639,14 @@ private fun MnFiturApp() {
                                                 }
                                             }
                                         }
+                                    } else if (feature.title == "Kamera & video") Modifier.clickable {
+                                        if (context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+                                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            showCamera = true
+                                        } else {
+                                            cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                                        }
                                     } else Modifier
                                 )
                             ) {
@@ -645,8 +663,33 @@ private fun MnFiturApp() {
                         if (rowFeatures.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                Text("Laporan aktivitas bersifat opsional dan hanya berjalan saat diaktifkan serta izin Android diberikan. Berbagi laporan ke perangkat tertaut memerlukan persetujuan terpisah. Berbagi lokasi memerlukan persetujuan dan izin Android. Fitur kamera dan berbagi layar belum tersedia.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Laporan aktivitas bersifat opsional dan hanya berjalan saat diaktifkan serta izin Android diberikan. Berbagi laporan ke perangkat tertaut memerlukan persetujuan terpisah. Berbagi lokasi memerlukan persetujuan dan izin Android. Preview kamera lokal tersedia setelah izin Android diberikan. Berbagi layar belum tersedia.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+
+        if (showCamera) {
+            AlertDialog(
+                onDismissRequest = { showCamera = false },
+                title = { Text("Kamera MN LOVE") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Kamera aktif di perangkat ini. Preview tidak dikirim ke perangkat pasangan.")
+                        CameraPreview(
+                            modifier = Modifier.fillMaxWidth().height(260.dp)
+                        )
+                        Text(
+                            "Indikator aktif · Kamera belakang",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showCamera = false }) {
+                        Text("Matikan kamera")
+                    }
+                }
+            )
         }
 
         if (showLocationConsent) {
@@ -971,4 +1014,59 @@ private fun MnFiturApp() {
                 dismissButton = { TextButton(onClick = { confirmDeleteUsage = false }) { Text("Batal") } })
         }
     }
+}
+
+
+@Composable
+private fun CameraPreview(modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val previewView = remember {
+        androidx.camera.view.PreviewView(context).apply {
+            scaleType = androidx.camera.view.PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, previewView) {
+        val cameraProviderFuture =
+            androidx.camera.lifecycle.ProcessCameraProvider.getInstance(context)
+        var cameraProvider: androidx.camera.lifecycle.ProcessCameraProvider? = null
+        var disposed = false
+
+        val listener = Runnable {
+            try {
+                val provider = cameraProviderFuture.get()
+                if (disposed) return@Runnable
+
+                cameraProvider = provider
+
+                val preview = androidx.camera.core.Preview.Builder()
+                    .build()
+                    .also {
+                        it.surfaceProvider = previewView.surfaceProvider
+                    }
+
+                provider.unbindAll()
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA,
+                    preview
+                )
+            } catch (error: Exception) {
+                android.util.Log.e("MNLOVE-CAMERA", "Gagal membuka kamera", error)
+            }
+        }
+
+        cameraProviderFuture.addListener(listener, context.mainExecutor)
+
+        onDispose {
+            disposed = true
+            cameraProvider?.unbindAll()
+        }
+    }
+
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { previewView },
+        modifier = modifier
+    )
 }
