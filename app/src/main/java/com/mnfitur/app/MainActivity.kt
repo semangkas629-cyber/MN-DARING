@@ -254,6 +254,15 @@ private fun MnFiturApp() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    val savedPairing = remember { SecureTokenStore.load(context) }
+    var serverUrl by remember { mutableStateOf(savedPairing?.serverUrl ?: "https://") }
+    var deviceLabel by remember { mutableStateOf("HP Saya") }
+    var apiToken by remember { mutableStateOf(savedPairing?.token ?: "") }
+    var apiRole by remember { mutableStateOf(savedPairing?.role ?: "") }
+    var apiCode by remember { mutableStateOf("") }
+    var apiStatus by remember { mutableStateOf("Masukkan URL HTTPS backend yang sudah kamu deploy.") }
+
     val cameraPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -263,13 +272,6 @@ private fun MnFiturApp() {
             apiStatus = "Izin kamera ditolak. Aktifkan izin kamera melalui pengaturan Android."
         }
     }
-    val savedPairing = remember { SecureTokenStore.load(context) }
-    var serverUrl by remember { mutableStateOf(savedPairing?.serverUrl ?: "https://") }
-    var deviceLabel by remember { mutableStateOf("HP Saya") }
-    var apiToken by remember { mutableStateOf(savedPairing?.token ?: "") }
-    var apiRole by remember { mutableStateOf(savedPairing?.role ?: "") }
-    var apiCode by remember { mutableStateOf("") }
-    var apiStatus by remember { mutableStateOf("Masukkan URL HTTPS backend yang sudah kamu deploy.") }
     var apiBusy by remember { mutableStateOf(false) }
     val locationPreferences = remember { context.getSharedPreferences("mn_fitur_location", Context.MODE_PRIVATE) }
     var locationSharing by remember { mutableStateOf(locationPreferences.getBoolean("sharing", false)) }
