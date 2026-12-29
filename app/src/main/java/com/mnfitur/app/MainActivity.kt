@@ -327,8 +327,8 @@ private fun MnFiturApp() {
         Scaffold(topBar = {
             TopAppBar(title = {
                 Column {
-                    Text("MN FITUR 2 ✨", fontWeight = FontWeight.ExtraBold)
-                    Text("Teman perangkatmu", style = MaterialTheme.typography.labelSmall)
+                    Text("MN LOVE 💗", fontWeight = FontWeight.ExtraBold)
+                    Text("Berbagi lebih dekat, lebih aman ♡", style = MaterialTheme.typography.labelSmall)
                 }
             }, actions = {
                 IconButton(onClick = { showConnect = true }) { Icon(Icons.Default.Link, "Hubungkan") }
@@ -344,9 +344,31 @@ private fun MnFiturApp() {
                             androidx.compose.ui.graphics.Color(0xFFF5FAFF)
                         )
                     ))
-                    .paint(painterResource(R.drawable.mn_decor_stickers), contentScale = ContentScale.FillBounds, alpha = 0.12f)
                     .padding(padding).padding(16.dp)
             ) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFEAF4FF)),
+                    shape = MaterialTheme.shapes.extraLarge
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("Hai, Sweetie! ♡", color = androidx.compose.ui.graphics.Color(0xFF315E9B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                            Text("Teman perangkatmu, selalu dekat.", color = androidx.compose.ui.graphics.Color(0xFF536A88), style = MaterialTheme.typography.bodySmall)
+                            Text("MN LOVE", color = androidx.compose.ui.graphics.Color(0xFFE17FA9), fontWeight = FontWeight.ExtraBold)
+                        }
+                        Image(
+                            painter = painterResource(R.drawable.mn_couple_chibi),
+                            contentDescription = "Pasangan chibi MN LOVE",
+                            modifier = Modifier.width(142.dp).height(112.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(if (connected) "Sesi pairing aktif" else "Belum ada perangkat tertaut", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -494,7 +516,7 @@ private fun MnFiturApp() {
                             })
                         }
                         Text(when {
-                            !usageFeatureEnabled -> "Nonaktif: MN FITUR tidak membaca atau mengirim laporan aktivitas."
+                            !usageFeatureEnabled -> "Nonaktif: MN LOVE tidak membaca atau mengirim laporan aktivitas."
                             usageAllowed -> "Aktif: izin Android tersedia. Laporan dibaca saat kamu meminta laporan."
                             else -> "Fitur aktif, tetapi izin Android belum diberikan. Berikan izin untuk melanjutkan."
                         }, style = MaterialTheme.typography.bodySmall)
@@ -577,7 +599,7 @@ private fun MnFiturApp() {
                 onDismissRequest = { showLocationConsent = false },
                 title = { Text("Persetujuan berbagi lokasi") },
                 text = {
-                    Text("MN FITUR akan membagikan lokasi perangkat ini kepada perangkat yang sudah kamu pasangkan. Lokasi diperbarui otomatis selama layanan aktif. Kamu dapat menghentikannya kapan saja melalui aplikasi atau notifikasi.")
+                    Text("MN LOVE akan membagikan lokasi perangkat ini kepada perangkat yang sudah kamu pasangkan. Lokasi diperbarui otomatis selama layanan aktif. Kamu dapat menghentikannya kapan saja melalui aplikasi atau notifikasi.")
                 },
                 confirmButton = {
                     TextButton(onClick = {
