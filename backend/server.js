@@ -2,6 +2,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const admin = require('firebase-admin');
 const PORT = Number(process.env.PORT || 8080);
 const TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -14,6 +15,24 @@ const sessions = new Map();
 const history = [];
 const usageReports = [];
 const USAGE_RETENTION_MS = 48 * 60 * 60 * 1000;
+
+let firebaseMessaging = null;
+try {
+  const rawServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (rawServiceAccount) {
+    const serviceAccount = JSON.parse(rawServiceAccount);
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount)
+    });
+    firebaseMessaging = admin.messaging();
+    console.log('Firebase Admin siap');
+  } else {
+    console.warn('Firebase Admin belum dikonfigurasi');
+  }
+} catch (error) {
+  console.error('Firebase Admin gagal diinisialisasi:', error.code || error.message);
+}
+
 
 function json(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
@@ -285,6 +304,122 @@ const server = http.createServer(async (req, res) => {
       archive(session, 'revoked'); sessions.delete(session.id); persist();
       return json(res, 200, { status: 'revoked' });
     }
+
+
+    if (req.method === 'POST' && url.pathname === '/v1/session/device/fcm-token') {
+      const session = findSession(req);
+      if (!session) return json(res, 401, { error: 'Sesi tidak valid' });
+      const body = await readBody(req);
+      if (typeof body.token !== 'string' || body.token.length < 20 || body.token.length > 4096) {
+        return json(res, 400, { error: 'Token FCM tidak valid' });
+      }
+      const role = session.hostToken === bearer(req) ? 'host' : 'guest';
+      session[role + 'FcmToken'] = body.token;
+      persist();
+      return json(res, 200, { status: 'fcm_token_registered' });
+    }
+
+    // Permintaan kamera dua arah dengan persetujuan per sesi.
+    if (req.method === 'POST' && url.pathname === '/v1/session/camera/request') {
+      const session = findSession(req);
+      if (!session) return json(res, 401, { error: 'Sesi tidak valid atau sudah dicabut' });
+
+      const role = session.hostToken === bearer(req) ? 'host' : 'guest';
+      const current = session.cameraShare;
+
+      if (current && (current.status === 'pending' || current.status === 'approved')) {
+        return json(res, 409, { error: 'Permintaan atau sesi kamera masih berlangsung', camera: current });
+      }
+
+      session.cameraShare = {
+        id: require('crypto').randomUUID(),
+        status: 'pending',
+        requestedBy: role,
+        requestedAt: Date.now(),
+        decidedAt: null,
+        stoppedAt: null
+      };
+      persist();
+
+      const targetRole = role === 'host' ? 'guest' : 'host';
+      const targetToken = session[targetRole + 'FcmToken'];
+      let pushSent = false;
+
+      if (firebaseMessaging && targetToken) {
+        try {
+          await firebaseMessaging.send({
+            token: targetToken,
+            data: {
+              type: 'camera_request',
+              requestId: session.cameraShare.id,
+              title: 'MN LOVE 💗',
+              body: '🐰 Psstt... ada yang mau lihat kamu! Pasanganmu meminta akses kamera 📸'
+            },
+            android: { priority: 'high' }
+          });
+          pushSent = true;
+        } catch (error) {
+          console.error('FCM send gagal:', error.code || error.message);
+          if (error.code === 'messaging/registration-token-not-registered' ||
+              error.code === 'messaging/invalid-registration-token') {
+            session[targetRole + 'FcmToken'] = null;
+            persist();
+          }
+        }
+      }
+
+      return json(res, 201, {
+        status: 'camera_request_sent',
+        pushSent,
+        camera: session.cameraShare
+      });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/v1/session/camera') {
+      const session = findSession(req);
+      if (!session) return json(res, 401, { error: 'Sesi tidak valid atau sudah dicabut' });
+      return json(res, 200, { camera: session.cameraShare || null });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/v1/session/camera/decision') {
+      const session = findSession(req);
+      if (!session) return json(res, 401, { error: 'Sesi tidak valid atau sudah dicabut' });
+
+      const body = await readBody(req);
+      const role = session.hostToken === bearer(req) ? 'host' : 'guest';
+      const camera = session.cameraShare;
+
+      if (!camera || camera.id !== body.requestId || camera.status !== 'pending') {
+        return json(res, 409, { error: 'Permintaan kamera sudah tidak berlaku' });
+      }
+      if (camera.requestedBy === role) {
+        return json(res, 403, { error: 'Peminta tidak dapat menyetujui permintaannya sendiri' });
+      }
+      if (body.decision !== 'approve' && body.decision !== 'deny') {
+        return json(res, 400, { error: 'Keputusan harus approve atau deny' });
+      }
+
+      camera.status = body.decision === 'approve' ? 'approved' : 'denied';
+      camera.decidedAt = Date.now();
+      persist();
+      return json(res, 200, { status: camera.status, camera });
+    }
+
+    if (req.method === 'DELETE' && url.pathname === '/v1/session/camera') {
+      const session = findSession(req);
+      if (!session) return json(res, 401, { error: 'Sesi tidak valid atau sudah dicabut' });
+
+      const camera = session.cameraShare;
+      if (!camera || camera.status !== 'approved') {
+        return json(res, 409, { error: 'Tidak ada sesi kamera aktif' });
+      }
+
+      camera.status = 'stopped';
+      camera.stoppedAt = Date.now();
+      persist();
+      return json(res, 200, { status: 'camera_stopped' });
+    }
+
     return json(res, 404, { error: 'Rute tidak ditemukan' });
   } catch (error) {
     if (!res.headersSent) return json(res, error.message === 'too_large' ? 413 : 400,

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "793521710555",
+    "project_id": "mn-love",
+    "storage_bucket": "mn-love.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:793521710555:android:e9433524ccfb1e87eff3fe",
+        "android_client_info": {
+          "package_name": "com.mnfitur.app.v2"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCDNY_fYdnpG7RVcsNcvUkf5FKbGjRJj5U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

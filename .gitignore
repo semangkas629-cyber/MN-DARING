@@ -10,3 +10,4 @@
 *.backup
 app-backup-sebelum-*/
 Aktif\: izin Android tersedia*
+backend/node_modules/

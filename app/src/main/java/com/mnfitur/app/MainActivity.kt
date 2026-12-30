@@ -45,6 +45,7 @@ import java.util.Locale
 import java.text.SimpleDateFormat
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import com.google.zxing.BarcodeFormat
@@ -339,6 +340,26 @@ private fun MnFiturApp() {
                 }
             } catch (_: Exception) {
                 connected = false
+            }
+        }
+    }
+
+
+    LaunchedEffect(apiToken, serverUrl, connected) {
+        if (connected && apiToken.isNotBlank() && serverUrl.startsWith("https://")) {
+            try {
+                val fcmToken = com.google.firebase.messaging.FirebaseMessaging
+                    .getInstance().token.await()
+                PairingApi.request(
+                    serverUrl,
+                    "/v1/session/device/fcm-token",
+                    "POST",
+                    JSONObject().put("token", fcmToken),
+                    apiToken
+                )
+            } catch (error: Exception) {
+                apiStatus = "Pendaftaran notifikasi belum berhasil: " +
+                    (error.message ?: "periksa koneksi")
             }
         }
     }
